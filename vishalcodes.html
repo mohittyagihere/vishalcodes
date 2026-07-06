@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Surprise Vishal Book</title>
+  <style>
+    body {
+      font-family: 'Segoe UI', sans-serif;
+      margin: 0;
+      background: linear-gradient(135deg, #ff9a9e, #fad0c4);
+      color: #333;
+      text-align: center;
+      height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+    .page {
+      display: none;
+      padding: 40px;
+      max-width: 600px;
+    }
+    .active {
+      display: block;
+    }
+    h1 {
+      margin-bottom: 20px;
+    }
+    .btn {
+      margin: 10px;
+      padding: 12px 24px;
+      background: #fff;
+      color: #ff6ec4;
+      border-radius: 25px;
+      text-decoration: none;
+      font-weight: bold;
+      cursor: pointer;
+      border: none;
+    }
+    .btn:hover {
+      background: #ff6ec4;
+      color: #fff;
+    }
+  </style>
+</head>
+<body>
+  <!-- Page 1 -->
+  <div class="page active" id="page1">
+    <h1>🎉 Welcome Vishal 🎉</h1>
+    <p>This is the beginning of your surprise book!</p>
+    <button class="btn" onclick="goToPage(2)">Next ➡️</button>
+  </div>
+
+  <!-- Page 2 -->
+  <div class="page" id="page2">
+    <h1>Chapter 1: Our Friendship</h1>
+    <p>Mohit and Vishal – two coders, two dreamers, one amazing bond!</p>
+    <button class="btn" onclick="goToPage(1)">⬅️ Back</button>
+    <button class="btn" onclick="goToPage(3)">Next ➡️</button>
+  </div>
+
+  <!-- Page 3 -->
+  <div class="page" id="page3">
+    <h1>Chapter 2: Coding Adventures</h1>
+    <p>From debugging errors to celebrating small wins, every line of code tells our story.</p>
+    <button class="btn" onclick="goToPage(2)">⬅️ Back</button>
+    <button class="btn" onclick="goToPage(4)">Next ➡️</button>
+  </div>
+
+  <!-- Page 4 -->
+  <div class="page" id="page4">
+    <h1>Chapter 3: Dreams Together</h1>
+    <p>We dream big, we aim high, and we push each other to be better every day.</p>
+    <button class="btn" onclick="goToPage(3)">⬅️ Back</button>
+    <button class="btn" onclick="goToPage(5)">Next ➡️</button>
+  </div>
+
+  <!-- Page 5 -->
+  <div class="page" id="page5">
+    <h1>🎊 The Surprise 🎊</h1>
+    <p>Vishal, you’re the best friend anyone could ask for. This repo is dedicated to you!</p>
+    <button class="btn" onclick="alert('🚀 Keep shining Vishal! 🚀')">Click for Final Surprise</button>
+    <br><br>
+    <button class="btn" onclick="goToPage(4)">⬅️ Back</button>
+  </div>
+
+  <script>
+    function goToPage(pageNumber) {
+      // Hide all pages
+      document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+      // Show selected page
+      document.getElementById('page' + pageNumber).classList.add('active');
+    }
+  </script>
+</body>
+</html>
