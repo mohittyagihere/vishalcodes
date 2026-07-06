@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>EVM Machine Model — Interactive</title>
+    <style>
+        body{font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;margin:0;background:#f6f8fa;color:#111}
+        .wrap{display:flex;gap:16px;padding:18px}
+        .panel{background:#fff;border:1px solid #e1e4e8;border-radius:8px;padding:12px;box-shadow:0 1px 2px rgba(0,0,0,0.03)}
+        .left{flex:1;min-width:360px}
+        .right{width:420px}
+        textarea{width:100%;height:180px;font-family:monospace;font-size:13px}
+        .controls{display:flex;gap:8px;margin-top:8px}
+        button{padding:8px 10px;border-radius:6px;border:1px solid #ccc;background:#f8f9fa;cursor:pointer}
+        button:active{transform:translateY(1px)}
+        .state-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+        .box{padding:8px;border-radius:6px;background:#fbfdff;border:1px solid #eef3ff;min-height:80px;overflow:auto}
+        .stack-item{font-family:monospace;padding:4px;border-bottom:1px dashed #eee}
+        .code-list{font-family:monospace;background:#0b1220;color:#e6fffa;padding:8px;border-radius:6px}
+        .code-line{padding:2px 4px}
+        .code-line.active{background:rgba(99,102,241,0.12);border-left:3px solid #6366f1}
+        .meta{font-size:13px;color:#4b5563}
+        h1{font-size:16px;margin:0 0 8px}
+    </style>
+</head>
+<body>
+    <div style="padding:12px 18px 0 18px;display:flex;align-items:center;justify-content:space-between">
+        <h1>EVM Machine Model — Interactive (simple subset)</h1>
+        <div class="meta">Sample interpreter for educational purposes</div>
+    </div>
+    <div class="wrap">
+        <div class="panel left">
+            <div><strong>Assembly / Bytecode (one instruction per token):</strong></div>
+            <textarea id="codeArea">PUSH1 5
+PUSH1 3
+ADD
+PUSH1 10
+MSTORE 0
+PUSH1 0
+MLOAD
+STOP</textarea>
+
+            <div class="controls">
+                <button id="loadBtn">Load</button>
+                <button id="stepBtn">Step</button>
+                <button id="runBtn">Run</button>
+                <button id="resetBtn">Reset</button>
+            </div>
+
+            <div style="margin-top:12px">
+                <div class="meta">Console / Logs:</div>
+                <div id="log" class="box" style="height:140px;font-family:monospace;font-size:13px"></div>
+            </div>
+        </div>
+
+        <div class="panel right">
+            <div style="margin-bottom:8px"><strong>Machine State</strong></div>
+            <div class="state-grid">
+                <div>
+                    <div class="meta">Program (PC / op)</div>
+                    <div id="program" class="code-list box" style="height:160px"></div>
+                </div>
+                <div>
+                    <div class="meta">Stack (top first)</div>
+                    <div id="stack" class="box" style="height:160px"></div>
+                </div>
+                <div>
+                    <div class="meta">Memory (hex)</div>
+                    <div id="memory" class="box" style="height:120px;font-family:monospace"></div>
+                </div>
+                <div>
+                    <div class="meta">Storage (key → value)</div>
+                    <div id="storage" class="box" style="height:120px;font-family:monospace"></div>
+                </div>
+            </div>
+
+            <div style="margin-top:8px;display:flex;gap:8px;align-items:center">
+                <div class="meta">PC:</div><div id="pc" style="min-width:28px"></div>
+                <div class="meta">Gas:</div><div id="gas" style="min-width:40px"></div>
+                <div class="meta">Status:</div><div id="status" style="min-width:80px"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Simple educational EVM subset interpreter
+        const codeArea = document.getElementById('codeArea');
+        const programDiv = document.getElementById('program');
+        const stackDiv = document.getElementById('stack');
+        const memoryDiv = document.getElementById('memory');
+        const storageDiv = document.getElementById('storage');
+        const logDiv = document.getElementById('log');
+        const pcSpan = document.getElementById('pc');
+        const gasSpan = document.getElementById('gas');
+        const statusSpan = document.getElementById('status');
+
+        let program = [];
+        let pc = 0;
+        let stack = [];
+        let memory = new Uint8Array(256);
+        let storage = {};
+        let running = false;
+        let gas = 1000;
+
+        const ops = {
+            'PUSH1':{exec:(arg)=>{stack.push(Number(arg));}},
+            'ADD':{exec:()=>{let b=stack.pop()||0;let a=stack.pop()||0;stack.push(a+b);}},
+            'SUB':{exec:()=>{let b=stack.pop()||0;let a=stack.pop()||0;stack.push(a-b);}},
+            'MSTORE':{exec:(arg)=>{let val=stack.pop()||0;let offset=Number(arg)||0; // store 32-byte word but we store as 4 bytes for simplicity
+                    memory[offset]=val & 0xff; memory[offset+1]=(val>>8)&0xff; memory[offset+2]=(val>>16)&0xff; memory[offset+3]=(val>>24)&0xff;}},
+            'MLOAD':{exec:(arg)=>{let offset=Number(arg)||0;let val = memory[offset] | (memory[offset+1]<<8) | (memory[offset+2]<<16) | (memory[offset+3]<<24); stack.push(val);}},
+            'SSTORE':{exec:(arg)=>{let val=stack.pop()||0;let key=arg||stack.pop()||0; storage[String(key)]=val;}},
+            'SLOAD':{exec:(arg)=>{let key=arg||stack.pop()||0; stack.push(storage[String(key)]||0);}},
+            'POP':{exec:()=>{stack.pop();}},
+            'STOP':{exec:()=>{running=false; statusSpan.textContent='STOPPED';}},
+        };
+
+        function parseProgram(text){
+            const toks = text.replace(/\r/g,'').split(/\n+/).flatMap(l=>l.trim().split(/\s+/)).filter(Boolean);
+            const out=[];
+            for(let i=0;i<toks.length;i++){
+                const t=toks[i].toUpperCase();
+                if(t.startsWith('PUSH')){ // consume next token
+                    const arg = toks[++i]; out.push({op:'PUSH1',arg});
+                } else if(t==='MSTORE' || t==='MLOAD' || t==='SSTORE' || t==='SLOAD'){
+                    // allow optional immediate argument
+                    const next = toks[i+1];
+                    if(next && !isNaN(Number(next))){ out.push({op:t,arg:next}); i++; } else out.push({op:t});
+                } else {
+                    out.push({op:t});
+                }
+            }
+            return out;
+        }
+
+        function renderProgram(){
+            programDiv.innerHTML = '';
+            program.forEach((ins,idx)=>{
+                const el = document.createElement('div'); el.className='code-line';
+                if(idx===pc) el.classList.add('active');
+                el.textContent = idx + ': ' + ins.op + (ins.arg!==undefined?(' '+ins.arg):'');
+                programDiv.appendChild(el);
+            });
+        }
+
+        function renderStack(){
+            stackDiv.innerHTML='';
+            for(let i=stack.length-1;i>=0;i--){ const d=document.createElement('div'); d.className='stack-item'; d.textContent = stack[i]; stackDiv.appendChild(d);} 
+        }
+
+        function renderMemory(){
+            let out='';
+            for(let i=0;i<memory.length;i+=8){
+                const row = Array.from(memory.slice(i,i+8)).map(b=>b.toString(16).padStart(2,'0')).join(' ');
+                out += i.toString(16).padStart(4,'0') + ': ' + row + '\n';
+            }
+            memoryDiv.textContent = out;
+        }
+
+        function renderStorage(){
+            storageDiv.innerHTML='';
+            for(const k of Object.keys(storage)){
+                const el=document.createElement('div'); el.textContent = k + ' → ' + storage[k]; storageDiv.appendChild(el);
+            }
+        }
+
+        function log(msg){ logDiv.textContent = msg + '\n' + logDiv.textContent; }
+
+        function updateUI(){ pcSpan.textContent = pc; gasSpan.textContent = gas; renderProgram(); renderStack(); renderMemory(); renderStorage(); }
+
+        function step(){
+            if(pc < 0 || pc >= program.length){ statusSpan.textContent='HALT'; running=false; return; }
+            const ins = program[pc];
+            statusSpan.textContent = ins.op + (ins.arg!==undefined?(' '+ins.arg):'');
+            // charge gas
+            gas -= 1; if(gas < 0){ statusSpan.textContent='OUT OF GAS'; running=false; return; }
+            try{
+                const def = ops[ins.op];
+                if(!def) throw new Error('Unknown op '+ins.op);
+                def.exec(ins.arg);
+            }catch(e){ log('Error at pc '+pc+': '+e.message); running=false; statusSpan.textContent='ERROR'; return; }
+            pc += 1;
+            if(running===false) { /* stopped by STOP */ }
+            updateUI();
+        }
+
+        // Controls
+        document.getElementById('loadBtn').addEventListener('click', ()=>{
+            program = parseProgram(codeArea.value);
+            pc = 0; stack = []; memory = new Uint8Array(256); storage = {}; gas = 1000; running = true; statusSpan.textContent='READY'; log('Program loaded.'); updateUI();
+        });
+
+        document.getElementById('stepBtn').addEventListener('click', ()=>{ if(!program.length) return; running=true; step(); });
+
+        document.getElementById('runBtn').addEventListener('click', async ()=>{
+            if(!program.length) return; running=true; statusSpan.textContent='RUNNING';
+            while(running && pc < program.length){ step(); await new Promise(r=>setTimeout(r,150)); }
+        });
+
+        document.getElementById('resetBtn').addEventListener('click', ()=>{ program=[]; pc=0; stack=[]; memory=new Uint8Array(256); storage={}; gas=1000; running=false; log('Reset.'); updateUI(); programDiv.innerHTML=''; });
+
+        // Initial load
+        document.getElementById('loadBtn').click();
+    </script>
+</body>
+</html>
